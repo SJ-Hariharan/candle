@@ -61,7 +61,8 @@ fn workspace_ensure(dev: &CudaDevice, bytes: usize) -> Result<u64> {
             map.insert(dev.id(), WorkspaceSlot { slice, cap: bytes });
         }
         let slice = &map[&dev.id()].slice;
-        Ok(slice.device_ptr(slice.stream()).0)
+        let ptr = slice.device_ptr(slice.stream()).0;
+        Ok(ptr)
     })
 }
 

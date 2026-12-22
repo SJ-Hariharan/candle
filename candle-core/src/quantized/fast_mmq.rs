@@ -157,7 +157,8 @@ fn workspace_ensure(
             map.insert(dev.id(), WorkspaceSlot { slice, cap: bytes });
         }
         let slice = &map[&dev.id()].slice;
-        Ok(slice.device_ptr(slice.stream()).0)
+        let ptr = slice.device_ptr(slice.stream()).0;
+        Ok(ptr)
     })
 }
 
@@ -314,7 +315,8 @@ pub fn try_fwd(
     let workspace_extra = 128 * BLOCK_Q8_1_MMQ_SIZE;
     let workspace_bytes = workspace_main + workspace_extra;
 
-    let scratch_ptr = workspace_ensure(&MMQ_WORKSPACE, dev, workspace_bytes)? as *mut std::ffi::c_void;
+    let scratch_ptr =
+        workspace_ensure(&MMQ_WORKSPACE, dev, workspace_bytes)? as *mut std::ffi::c_void;
 
     // Stream-k fixup workspace
     const MMQ_X_MAX: usize = 128;
