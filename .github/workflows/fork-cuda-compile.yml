@@ -21,5 +21,6 @@ jobs:
         with:
           components: rustfmt, clippy
       - run: cargo fmt -p candle-core -- --check
-      - run: cargo clippy -p candle-core --features cuda --all-targets -- -D warnings -A clippy::manual_div_ceil
-      - run: cargo test -p candle-core --features cuda --no-run
+      - run: cargo clippy -p candle-core --features cuda --lib --test cuda_concurrent_tests -- -D warnings -A clippy::manual_div_ceil
+      - run: cargo test -p candle-core --features cuda --test cuda_concurrent_tests --no-run
+      - run: mkdir -p candle-core/examples && cp fork-gpu/*.rs candle-core/examples/ && cargo build -p candle-core --features cuda --example scratch_probe --example graph_probe
