@@ -85,7 +85,10 @@ fn main() -> Result<()> {
                     last = Some(m.forward(&xs)?);
                 }
                 // One small readback per step, as in a decode loop.
-                last.unwrap().narrow(0, 0, 1)?.flatten_all()?.to_vec1::<f32>()?;
+                last.unwrap()
+                    .narrow(0, 0, 1)?
+                    .flatten_all()?
+                    .to_vec1::<f32>()?;
                 Ok(())
             };
             for _ in 0..5 {
@@ -99,7 +102,12 @@ fn main() -> Result<()> {
                 })
                 .collect();
             t.sort_by(f64::total_cmp);
-            println!("BENCH {} us/call min {:.2} median {:.2}", a[1..].join(" "), t[0], t[t.len() / 2]);
+            println!(
+                "BENCH {} us/call min {:.2} median {:.2}",
+                a[1..].join(" "),
+                t[0],
+                t[t.len() / 2]
+            );
         }
         _ => panic!("mode"),
     }

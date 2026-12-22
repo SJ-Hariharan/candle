@@ -1,7 +1,7 @@
 name: fork cuda compile check
 on:
   push:
-    branches: [ci/cuda-compile]
+    branches: [ci/cuda-compile, variant/thread-local]
 permissions:
   contents: read
 jobs:
