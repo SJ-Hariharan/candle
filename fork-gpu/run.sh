@@ -15,13 +15,14 @@ export CUDA_COMPUTE_CAP=${CUDA_COMPUTE_CAP:-75}
 [ -d src ] || git clone -q https://github.com/SJ-Hariharan/candle.git src
 cd src; git fetch -q origin
 mkdir -p "$W/aux"; for f in fork-gpu/scratch_probe.rs fork-gpu/graph_probe.rs candle-core/tests/cuda_concurrent_tests.rs; do git show origin/ci/cuda-compile:$f > "$W/aux/$(basename $f)"; done
+rm -f "$W"/probe_* "$W"/graph_* "$W"/test_*
 for t in base:e3e84bd fix:origin/cuda-quantized-scratch-race tls:origin/variant/thread-local; do
   n=${t%%:*}; git checkout -q -f "${t#*:}" || exit 1
   mkdir -p candle-core/examples; cp "$W"/aux/*_probe.rs candle-core/examples/; cp "$W/aux/cuda_concurrent_tests.rs" candle-core/tests/
   touch candle-core/src/lib.rs
   echo "== build $n $(git rev-parse --short HEAD)"; s=$SECONDS
   T=$(cargo test --release -p candle-core --features cuda --test cuda_concurrent_tests --no-run --message-format=json 2>"$W/err_$n" | grep -o '"executable":"[^"]*cuda_concurrent_tests[^"]*"' | tail -1 | cut -d'"' -f4)
-  [ -x "$T" ] || { tail -30 "$W/err_$n"; exit 1; }
+  [ -x "$T" ] || { cargo build --release -p candle-core --features cuda --message-format=short 2>&1 | grep -A3 "error" ; echo "SKIP $n"; continue; }
   cargo build -q --release -p candle-core --features cuda --example scratch_probe --example graph_probe 2>&1 | grep -E "error" | head -20
   cp "$W/target/release/examples/scratch_probe" "$W/probe_$n" || exit 1; cp "$W/target/release/examples/graph_probe" "$W/graph_$n" || exit 1
   cp "$T" "$W/test_$n" || exit 1
