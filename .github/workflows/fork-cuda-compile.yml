@@ -1,0 +1,25 @@
+name: fork cuda compile check
+on:
+  push:
+    branches: [ci/cuda-compile]
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    container: nvidia/cuda:13.0.2-devel-ubuntu24.04
+    timeout-minutes: 60
+    env:
+      CUDA_COMPUTE_CAP: 86
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+      - run: apt-get update && apt-get install -y curl build-essential libssl-dev pkg-config
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt -p candle-core -- --check
+      - run: cargo clippy -p candle-core --features cuda --all-targets -- -D warnings
+      - run: cargo test -p candle-core --features cuda --no-run
