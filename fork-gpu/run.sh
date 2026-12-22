@@ -6,18 +6,22 @@ nvidia-smi --query-gpu=name,driver_version,compute_cap --format=csv; nvcc --vers
 command -v cargo >/dev/null || { curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal >/dev/null 2>&1; }
 . "$HOME/.cargo/env" 2>/dev/null; cargo --version
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_TARGET_DIR="$W/target"
-[ -d fix ] || git clone -q -b ci/cuda-compile https://github.com/SJ-Hariharan/candle.git fix
-[ -d base ] || { git clone -q fix base; git -C base checkout -q e3e84bd; }
-[ -d tls ] || git clone -q -b variant/thread-local https://github.com/SJ-Hariharan/candle.git tls
-for t in base fix tls; do
-  mkdir -p $t/candle-core/examples; cp fix/fork-gpu/scratch_probe.rs $t/candle-core/examples/
-  cp fix/candle-core/tests/cuda_concurrent_tests.rs $t/candle-core/tests/ 2>/dev/null
-  echo "== build $t $(git -C $t rev-parse --short HEAD)"; s=$SECONDS
-  (cd $t && cargo test -q --release -p candle-core --features cuda --test cuda_concurrent_tests --no-run --message-format=short 2>&1 | grep -E "^error|warning: unused" ; cargo build -q --release -p candle-core --features cuda --example scratch_probe 2>&1 | grep -E "^error")
-  cp "$W/target/release/examples/scratch_probe" "$W/probe_$t"
-  cp "$(ls -t $W/target/release/deps/cuda_concurrent_tests-* | grep -v '\.d$' | head -1)" "$W/test_$t"
+export CUDA_COMPUTE_CAP=${CUDA_COMPUTE_CAP:-75}
+[ -d src ] || git clone -q https://github.com/SJ-Hariharan/candle.git src
+cd src; git fetch -q origin
+mkdir -p "$W/aux"; for f in fork-gpu/scratch_probe.rs candle-core/tests/cuda_concurrent_tests.rs; do git show origin/ci/cuda-compile:$f > "$W/aux/$(basename $f)"; done
+for t in base:e3e84bd fix:origin/cuda-quantized-scratch-race tls:origin/variant/thread-local; do
+  n=${t%%:*}; git checkout -q -f "${t#*:}" || exit 1
+  mkdir -p candle-core/examples; cp "$W/aux/scratch_probe.rs" candle-core/examples/; cp "$W/aux/cuda_concurrent_tests.rs" candle-core/tests/
+  touch candle-core/src/lib.rs
+  echo "== build $n $(git rev-parse --short HEAD)"; s=$SECONDS
+  cargo test -q --release -p candle-core --features cuda --test cuda_concurrent_tests --no-run --message-format=short 2>&1 | grep -E "error" | head -20
+  cargo build -q --release -p candle-core --features cuda --example scratch_probe 2>&1 | grep -E "error" | head -20
+  cp "$W/target/release/examples/scratch_probe" "$W/probe_$n" || exit 1
+  cp "$(ls -t "$W"/target/release/deps/cuda_concurrent_tests-* | grep -v '\.d$' | head -1)" "$W/test_$n" || exit 1
   echo "built in $((SECONDS-s)) s"
 done
+cd "$W"
 sha256sum probe_* test_*
 echo "== regression test"
 for t in base fix tls; do for i in 1 2 3; do ./test_$t 2>&1 | grep -E "^test |test result" | sed "s/^/$t run$i: /"; done; done
