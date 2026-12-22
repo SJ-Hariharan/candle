@@ -2,6 +2,11 @@
 # Not part of the upstream change. Base (e3e84bd) vs fix on one GPU. Usage: bash run.sh [workdir]
 set -u
 W=${1:-/tmp/candle-race}; mkdir -p "$W"; cd "$W"
+export PATH="/usr/local/cuda/bin:$PATH"
+for d in /usr/local/cuda/compat /usr/local/cuda/lib64/stubs /usr/local/nvidia/lib64 /usr/lib/x86_64-linux-gnu; do
+  [ -e "$d/libcuda.so" ] && { export LIBRARY_PATH="$d:${LIBRARY_PATH:-}"; break; }; done
+for d in /usr/local/nvidia/lib64 /usr/lib/x86_64-linux-gnu; do
+  [ -e "$d/libcuda.so.1" ] && { export LD_LIBRARY_PATH="$d:${LD_LIBRARY_PATH:-}:/usr/local/cuda/lib64"; break; }; done
 nvidia-smi --query-gpu=name,driver_version,compute_cap --format=csv; nvcc --version | tail -2; nproc
 command -v cargo >/dev/null || { curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal >/dev/null 2>&1; }
 . "$HOME/.cargo/env" 2>/dev/null; cargo --version
@@ -37,3 +42,4 @@ for r in "1 q8_0" "8 q4_k" "64 q8_0" "512 q4_k"; do for t in fix tls; do ./probe
 echo "== single-thread cost, interleaved"
 for round in 1 2 3 4 5; do for c in "1 q8_0 2048 200 200" "1 q4_k 4096 200 200" "1 q4_k 4096 1 1000" "64 q4_k 4096 50 100" "512 q4_k 4096 50 60"; do
   for t in base fix tls; do ./probe_$t bench $c | sed "s/^/$t r$round /"; done; done; done
+echo "== done in $SECONDS s"
