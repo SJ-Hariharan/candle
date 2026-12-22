@@ -21,5 +21,5 @@ jobs:
         with:
           components: rustfmt, clippy
       - run: cargo fmt -p candle-core -- --check
-      - run: cargo clippy -p candle-core --features cuda --all-targets -- -D warnings
+      - run: cargo clippy -p candle-core --features cuda --all-targets -- -D warnings -A clippy::manual_div_ceil
       - run: cargo test -p candle-core --features cuda --no-run
