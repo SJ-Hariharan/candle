@@ -1,6 +1,7 @@
 //! CUDA fast path for GGUF tiled matmul (prompt/prefill phase).
 //! Handles batch > 8 (complement to fast_mmvq which handles batch 1-8).
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -129,7 +130,7 @@ fn mmq_launcher(dtype: GgmlDType) -> Option<MmqLauncher> {
 }
 
 // ---------------------------------------------------------------------------
-// Per-device workspaces (grows-only, reused across calls).
+// Workspaces (grows-only, reused across calls).
 // ---------------------------------------------------------------------------
 
 struct WorkspaceSlot {
@@ -137,40 +138,27 @@ struct WorkspaceSlot {
     cap: usize,
 }
 
-type WsMap = Mutex<HashMap<DeviceId, &'static Mutex<WorkspaceSlot>>>;
+type WsMap = RefCell<HashMap<DeviceId, WorkspaceSlot>>;
 
-static MMQ_WORKSPACE: OnceLock<WsMap> = OnceLock::new();
-static FIXUP_WORKSPACE: OnceLock<WsMap> = OnceLock::new();
+thread_local! {
+    static MMQ_WORKSPACE: WsMap = RefCell::new(HashMap::new());
+    static FIXUP_WORKSPACE: WsMap = RefCell::new(HashMap::new());
+}
 
 fn workspace_ensure(
-    ws: &'static OnceLock<WsMap>,
+    ws: &'static std::thread::LocalKey<WsMap>,
     dev: &CudaDevice,
     bytes: usize,
-) -> Result<(u64, std::sync::MutexGuard<'static, WorkspaceSlot>)> {
-    let map = ws.get_or_init(|| Mutex::new(HashMap::new()));
-    let device_key = dev.id();
-    let device_mtx: &'static Mutex<WorkspaceSlot> = {
-        let mut guard = map.lock().unwrap();
-        match guard.get(&device_key).copied() {
-            Some(mtx) => mtx,
-            None => {
-                let slice = unsafe { dev.alloc::<u8>(bytes.max(1))? };
-                let leaked = Box::leak(Box::new(Mutex::new(WorkspaceSlot {
-                    slice,
-                    cap: bytes.max(1),
-                })));
-                guard.insert(device_key, leaked);
-                leaked
-            }
+) -> Result<u64> {
+    ws.with(|map| {
+        let mut map = map.borrow_mut();
+        if map.get(&dev.id()).is_none_or(|slot| slot.cap < bytes) {
+            let slice = unsafe { dev.alloc::<u8>(bytes)? };
+            map.insert(dev.id(), WorkspaceSlot { slice, cap: bytes });
         }
-    };
-    let mut slot = device_mtx.lock().unwrap();
-    if slot.cap < bytes {
-        slot.slice = unsafe { dev.alloc::<u8>(bytes)? };
-        slot.cap = bytes;
-    }
-    let ptr = slot.slice.device_ptr(slot.slice.stream()).0;
-    Ok((ptr, slot))
+        let slice = &map[&dev.id()].slice;
+        Ok(slice.device_ptr(slice.stream()).0)
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -326,16 +314,14 @@ pub fn try_fwd(
     let workspace_extra = 128 * BLOCK_Q8_1_MMQ_SIZE;
     let workspace_bytes = workspace_main + workspace_extra;
 
-    let (scratch_ptr, _workspace_guard) = workspace_ensure(&MMQ_WORKSPACE, dev, workspace_bytes)?;
-    let scratch_ptr = scratch_ptr as *mut std::ffi::c_void;
+    let scratch_ptr = workspace_ensure(&MMQ_WORKSPACE, dev, workspace_bytes)? as *mut std::ffi::c_void;
 
     // Stream-k fixup workspace
     const MMQ_X_MAX: usize = 128;
     const MMQ_Y_MAX: usize = 128;
     const MAX_SMS: usize = 256;
     let fixup_bytes = MAX_SMS * MMQ_X_MAX * MMQ_Y_MAX * std::mem::size_of::<f32>();
-    let (fixup_ptr, _fixup_guard) = workspace_ensure(&FIXUP_WORKSPACE, dev, fixup_bytes)?;
-    let fixup_ptr = fixup_ptr as *mut std::ffi::c_void;
+    let fixup_ptr = workspace_ensure(&FIXUP_WORKSPACE, dev, fixup_bytes)? as *mut std::ffi::c_void;
 
     let weight_ptr = qstorage.device_ptr()? as *const std::ffi::c_void;
     let stride_row_x = (k / qk) as i64;
